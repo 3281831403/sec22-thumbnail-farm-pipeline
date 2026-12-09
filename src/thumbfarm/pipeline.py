@@ -24,15 +24,7 @@ DEFAULT_CAPACITY = 8
 def build(lines, capacity=DEFAULT_CAPACITY, meter=None):
     """Build the state for a batch of asset lines."""
     meter = meter if meter is not None else Meter()
-    records = []
-    reasons = {}
-    for line in lines:
-        kept, dropped = ingest_mod.parse_lines([line], meter=meter)
-        records.extend(kept)
-        for code, count in dropped.items():
-            reasons[code] = reasons.get(code, 0) + count
-    for position, record in enumerate(records):
-        record["id"] = position
+    records, reasons = ingest_mod.parse_lines(lines, meter=meter)
     index_obj = index_mod.build(records, meter=meter)
     return {
         "capacity": capacity,
@@ -41,8 +33,8 @@ def build(lines, capacity=DEFAULT_CAPACITY, meter=None):
         "cache": cache_mod.Cache(capacity),
         "meter": Meter(),
         "stats": {
-            "accepted": len(lines),
-            "rejected": 0,
+            "accepted": len(records),
+            "rejected": sum(reasons.values()),
             "reject_reasons": reasons,
             "plans": 0,
             "candidates": 0,
@@ -51,7 +43,14 @@ def build(lines, capacity=DEFAULT_CAPACITY, meter=None):
 
 
 def plan(state, spec):
-    """Answer one request; ``{"ok": bool, "hits": [...]}``."""
+    """Answer one request; ``{"ok": bool, "hits": [...]}``.
+
+    A request that fails validation leaves every counter and the structure
+    exactly as they were.
+    """
+    ok, reason = query_mod.validate(spec)
+    if not ok:
+        return {"ok": False, "reason": reason, "hits": []}
     hits = query_mod.run(state["index"], state["cache"], spec, meter=state["meter"])
     state["stats"]["plans"] += 1
     state["stats"]["candidates"] += len(hits)

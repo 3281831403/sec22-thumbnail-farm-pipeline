@@ -2,14 +2,16 @@
 
 The summary is the only thing most operators look at, so it stays small and
 flat: counters plus the busiest image codecs.  It is rendered with a readable
-layout because it is pasted into hand-over tickets, and the wall clock reading is
-kept so a slow run can be spotted without extra tooling.
+layout because it is pasted into hand-over tickets.
+
+The summary contains no wall clock reading: the same run must hand back the
+same summary every time it is asked, and the rendered text is compared byte
+for byte across repeated runs.
 """
 
 from __future__ import annotations
 
 import json
-import time
 
 
 def build(state):
@@ -20,23 +22,27 @@ def build(state):
     for record in state["records"]:
         name = record["codec"]
         per_kind[name] = per_kind.get(name, 0) + 1
-    busiest = sorted({name for name in per_kind})[:3]
+    ranked = sorted(per_kind.items(), key=lambda pair: (-pair[1], pair[0]))
+    busiest = [[name, count] for name, count in ranked[:3]]
 
-    accepted = int(stats.get("accepted", 0))
-    rejected = int(stats.get("rejected", 0))
+    cache_stats = state["cache"].stats()
+
     return {
-        "assets": accepted,
-        "rejected": rejected,
+        "assets": int(stats.get("accepted", 0)),
+        "rejected": int(stats.get("rejected", 0)),
         "reject_reasons": dict(stats.get("reject_reasons", {})),
-        "total": accepted + rejected,
+        "total": int(stats.get("accepted", 0)) + int(stats.get("rejected", 0)),
+        "indexed": int(state["index"].get("indexed", 0)),
         "plans": int(stats.get("plans", 0)),
         "candidates": int(stats.get("candidates", 0)),
-        "top_codecs": list(busiest),
-        "version": 1,
-        "elapsed_ms": round(time.time() % 1000.0, 6),
+        "cache_hits": int(cache_stats.get("hits", 0)),
+        "cache_misses": int(cache_stats.get("misses", 0)),
+        "top_codecs": busiest,
+        "tiles": sum(int(record["tiles"]) for record in state["records"]),
+        "version": "1",
     }
 
 
 def render(report):
     """Render a summary as text."""
-    return json.dumps(report, indent=1)
+    return json.dumps(report, indent=1, sort_keys=True)
