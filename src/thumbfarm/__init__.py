@@ -11,11 +11,14 @@ public contract and must stay stable:
 Target tile scales are "s160", "s240", "s320", "s480", "s640".  The level table lives in
 :mod:`thumbfarm.index`.
 
-Work is accounted in abstract units.  Every stage charges a unit for each item
-it touches (a asset line, a filed asset, a posting entry, an emitted hit).
-When a caller supplies a meter the stage charges that one, otherwise it charges
-a throw-away meter; that keeps the accounting free of module level state and
-reproducible from run to run.
+Work is accounted in abstract units.  Each stage charges a unit for the items
+it actually works on: one per raw asset line sliced at intake, one per accepted
+asset filed into the index, and one per assembled request plus one per emitted
+hit at plan time.  A posting entry is part of filing its asset, not a separate
+item, and a cache hit is free because nothing is recomputed.  When a caller
+supplies a meter the stage charges that one, otherwise it charges a throw-away
+meter; that keeps the accounting free of module level state and reproducible
+from run to run.
 """
 
 __all__ = ["Meter", "__version__"]

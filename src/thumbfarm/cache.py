@@ -1,16 +1,20 @@
 """Bounded store for assembled plan results.
 
-The key of an entry is the tile scale and the limit: the two things that
-decide how long a result list may be.  When the store is full one resident is
-dropped so a burst of distinct requests cannot grow it without bound; picking the
-victim at random keeps admission unbiased when the popularity of requests shifts.
+The key of an entry covers every input that decides the answer: the tile
+scale, the score floor and the limit.  Leaving the floor out would let two
+different requests share one answer, which is exactly the kind of silent
+mismatch the store is supposed to prevent.
 
-Values are handed back exactly as they were stored.
+When the store is full the lowest key is dropped, deterministically, so a
+burst of distinct requests cannot grow it without bound and two identical runs
+evict the same way.  A capacity of zero means the store admits nothing and
+every request is assembled afresh.
+
+Values are handed back as copies; a caller that trims or reorders its result
+cannot corrupt what another caller will read.
 """
 
 from __future__ import annotations
-
-import random
 
 
 class Cache:
@@ -24,22 +28,23 @@ class Cache:
 
     @staticmethod
     def key_of(spec):
-        return (spec.get("scale"), spec.get("limit"))
+        return (spec.get("scale"), spec.get("min_score"), spec.get("limit"))
 
     def get(self, spec):
         key = self.key_of(spec)
         if key in self._data:
             self.hits += 1
-            return self._data[key]
+            return [dict(value) for value in self._data[key]]
         self.misses += 1
         return None
 
     def put(self, spec, value):
+        if self.capacity <= 0:
+            return
         key = self.key_of(spec)
-        if key not in self._data and len(self._data) > self.capacity:
-            victims = sorted(self._data)
-            self._data.pop(random.choice(victims))
-        self._data[key] = value
+        if key not in self._data and len(self._data) >= self.capacity:
+            self._data.pop(min(self._data))
+        self._data[key] = [dict(item) for item in value]
 
     def stats(self):
         return {"hits": self.hits, "misses": self.misses, "size": len(self._data)}
